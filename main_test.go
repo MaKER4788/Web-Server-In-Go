@@ -83,4 +83,52 @@ func TestHandleHelloParametrizedWrongParem(t *testing.T) {
 	}
 }
 	
+func TestHandleUserResponseHello(t *testing.T){
+	req := httptest.NewRequest(http.MethodGet, "/responses/Testman", nil)
+	req.SetPathValue("user","Test Man")
 
+	w := httptest.NewRecorder
+
+	handleUserResponsesHello(w, req)
+	desiredCode := http.StatusOK
+	if w.Code != desiredCode{
+		t.Errorf("bad response code, expected %v but got: %v\nbody: %s\n",desiredCode, w.Code, w.Body.String())
+	}
+	expectedMessage := []byte("Hello, Testman!\n")
+	if !bytes.Equal(expectedMessage, w.Body.Bytes()){
+		t.Errorf("bad return, got:%q expected %q", w.Body.Bytes(), expectedMessage )
+	}
+}
+
+func TestHandleHelloHeader(t *testing.T){
+	req := httptest.NewRequest(http.MethodGet, "/user/hello", nil)
+	req.Header.Set("user","Test Man")
+	w := httptest.NewRecorder()
+
+	handleHelloHeader(w, req)
+	
+	desiredCode := http.StatusOK
+	if w.Code != desiredCode{
+		t.Errorf("bad response code. xpected: %v but got: %v\nbody : %s\n, desiredCode, w.Code,w.Body.String()")
+	}
+		expectedMessage := []byte("hello, Testman!\n")
+	if !bytes.Equal(expectedMessage, w.Body.Bytes()){
+	t.Errorf("bad return got: %q, expected: %q, w.Body.string(), expectedMessage")
+	}
+}
+func TestHandleHelloNoHeader(t *testing.T){
+	req := httptest.NewRequest(http.MethodGet, "/user/hello", nil)
+	req.Header.Set("user","Test Man")
+	w := httptest.NewRecorder()
+
+	handleHelloHeader(w, req)
+	
+	desiredCode := http.StatusBadRequest
+	if w.Code != desiredCode{
+		t.Errorf("bad response code, expected: %v but got: %v\nbody : %s\n, desiredCode, w.Code,w.Body.String()")
+	}
+		expectedMessage := []byte("invalid username provided\n")
+	if !bytes.Equal(expectedMessage, w.Body.Bytes()){
+	t.Errorf("bad return got: %q, expected: %q, w.Body.string(), expectedMessage")
+	}
+}
