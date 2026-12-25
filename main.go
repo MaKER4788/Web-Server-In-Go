@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -33,6 +34,7 @@ func main() {
 	mux.HandleFunc("/user/hello/", handleHelloHeader)
 	mux.HandleFunc("POST /json", handleJSON)
 	mux.HandleFunc("POST /add-user", s.adduser)
+	mux.HandleFunc("POST/get-user", s.getuser)
 	log.Fatal(http.ListenAndServe(":8080", mux))
 }
 
@@ -146,4 +148,48 @@ func convertUserToUserData(u *users.User) *UserData {
 	}
 
 	return converted
+}
+func (s *server) getuser(w http.ResponseWriter, r *http.Request) {
+
+	contentType := r.Header.Get("Content-type")
+	if contentType != "application/json" {
+		http.Error(w, fmt.Sprintf("unsupported Content-type header: %q", contentType), http.StatusUnsupportedMediaType)
+		return
+	}
+	requestBody := http.MaxBytesReader(w, r.Body, 1048576)
+	decoder := json.NewDecoder(requestBody)
+	decoder.DisallowUnknownFields()
+
+	var u UserData
+
+	err := decoder.Decode(&u)
+	if err != nil {
+		slog.Error("error decoding getusers request body", "err", err)
+		http.Error(w, "bad request body", http.StatusAccepted)
+		return
+	}
+
+	user, err := s.userManager.GetUserByName(u.FirstName, u.LastName)
+	if err != nil {
+		if errors.Is(err, users.ErrResultsNotFound) {
+			http.Error(w, "no users found", http.StatusNotFound)
+		} else {
+			slog.Error("error retriving user", "err", err)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		}
+		return
+	}
+	converted := convertUserToUserData(user)
+
+	marshalled, err := json.Marshal(converted)
+	if err != nil {
+		slog.Error("error retriving user", "err", err)
+		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_, err = w.Write(marshalled)
+	if err != nil {
+		slog.Error("error writing GetUser response body", "err", err)
+	}
 }

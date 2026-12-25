@@ -81,7 +81,16 @@ func TestHandleHelloHeader(t *testing.T) {
 
 func TestHandleHelloNoHeader(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/user/hello", nil)
+	req.Header.Set("usersFirst", "Test")
+	req.Header.Set("userlast","man")
+
 	w := httptest.NewRecorder()
+
+	testManager := users.NewManager()
+	err := testManager.AddUser("Test", "Man", "testman@example.com")
+	if err != nil{
+		t.Fatalf("error creating test user: %q", err)
+}
 	handleHelloHeader(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected status code %v, got %v", http.StatusBadRequest, w.Code)
@@ -198,5 +207,120 @@ func TestAdduUserBadHeader(t *testing.T) {
 	expectedBody := []byte("unsupported Content-type header: \"\"\n")
 	if !bytes.Equal(expectedBody, w.Body.Bytes()) {
 		t.Errorf("bad response body, should be %q, but got %q", expectedBody, w.Body.String())
+	}
+}
+
+func TestGetUser(t *testing.T) {
+	testFirstName := "test"
+	testLastName := "Man"
+	testEmail := "TestMan@example.com"
+
+	testManager := users.NewManager()
+	testServer := server{
+		userManager: testManager,
+	}
+	err := testManager.AddUser(testFirstName, testLastName, testEmail)
+	if err != nil {
+		t.Fatalf("error inserting test user: %v", err)
+	}
+
+	testQuery := UserData{
+		FirstName: testFirstName,
+		LastName:  testLastName,
+	}
+
+	marshalledRequestBody, err := json.Marshal(testQuery)
+	if err != nil {
+		t.Fatalf("error marshalling test data : %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/add-user", bytes.NewBuffer(marshalledRequestBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+
+	testServer.getuser(w, req)
+
+	desiredCode := http.StatusOK
+	if w.Code != desiredCode {
+		t.Errorf("bad response code expected : %v but got %v\nbody %s\n", desiredCode, w.Code, w.Body.String())
+	}
+
+	decoder := json.NewDecoder(w.Body)
+	decoder.DisallowUnknownFields()
+
+	var decodedResult UserData
+	err = decoder.Decode(&decodedResult)
+	if err != nil {
+		t.Fatalf("error decoding response body  %v", err)
+	}
+	expectedData := UserData{
+		FirstName: testFirstName,
+		LastName:  testLastName,
+		Email:     testEmail,
+	}
+	if !reflect.DeepEqual(decodedResult, expectedData) {
+		t.Errorf("bad result\ngot: %+v\nwanted : %+v\n", decodedResult, expectedData)
+	}
+}
+
+func TestGetUserBadHeader(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/get-user", nil)
+
+	w := httptest.NewRecorder()
+	testManager := users.NewManager()
+	testServer := server{
+		userManager: testManager,
+	}
+	testServer.getuser(w, req)
+
+	desiredCode := http.StatusUnsupportedMediaType
+	if w.Code != desiredCode {
+		t.Errorf("bad response code , expected %v but got %v\nbody: %s\n",
+			desiredCode, w.Code, w.Body.String())
+	}
+	expectedBody := []byte("unsupported Content-type header: \"\"\n")
+	if !bytes.Equal(expectedBody, w.Body.Bytes()) {
+		t.Errorf("bad response body, should be %q, but got %q", expectedBody, w.Body.String())
+	}
+}
+
+func TestGetUserNoUser(t *testing.T) {
+	testFirstName := "test"
+	testLastName := "Man"
+	testEmail := "TestMan@example.com"
+
+	testManager := users.NewManager()
+	testServer := server{
+		userManager: testManager,
+	}
+	err := testManager.AddUser(testFirstName, testLastName, testEmail)
+	if err != nil {
+		t.Fatalf("error inserting test user: %v", err)
+	}
+
+	testQuery := UserData{
+		FirstName: "foo",
+		LastName:  "bar",
+	}
+
+	marshalledRequestBody, err := json.Marshal(testQuery)
+	if err != nil {
+		t.Fatalf("error marshalling test data : %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/add-user", bytes.NewBuffer(marshalledRequestBody))
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+
+	testServer.getuser(w, req)
+
+	desiredCode := http.StatusNotFound
+	if w.Code != desiredCode {
+		t.Errorf("bad response code expected : %v but got %v\nbody %s\n", desiredCode, w.Code, w.Body.String())
+	}
+
+	expectedBody := []byte("no users found\n")
+	if !bytes.Equal(expectedBody, w.Body.Bytes()) {
+		t.Errorf("bad result\ngot: %+v\nwanted : %+v\n", expectedBody, w.Body.String())
 	}
 }
