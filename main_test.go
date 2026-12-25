@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/mail"
+	"reflect"
 	"testing"
+
+	"webserver/users"
 )
 
 func TestHandleRoot(t *testing.T) {
@@ -85,7 +89,7 @@ func TestHandleHelloNoHeader(t *testing.T) {
 }
 
 func TestHandleJSON(t *testing.T) {
-	body, err := json.Marshal(UserData{Name: "Test Man"})
+	body, err := json.Marshal(UserData{FirstName: "Test Man"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,5 +124,79 @@ func TestHandleJSONEmptyNameField(t *testing.T) {
 	handleJSON(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected status code %v, got %v", http.StatusBadRequest, w.Code)
+	}
+}
+
+func TestAddUser(t *testing.T) {
+	testUser := &UserData{
+		FirstName: "Test",
+		LastName:  "Man",
+		Email:     "TestMan@example.com",
+	}
+
+	marshaledRequestBody, err := json.Marshal(testUser)
+	if err != nil {
+		t.Fatalf("error marshalling test data: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/add-user", bytes.NewReader(marshaledRequestBody))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	testManager := users.NewManager()
+	testServer := server{userManager: testManager}
+
+	testServer.adduser(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Errorf("bad response code, expected %v but got %v\nbody: %s", http.StatusOK, w.Code, w.Body.String())
+	}
+	resultUser, err := testManager.GetUserByName(testUser.FirstName, testUser.LastName)
+	if err != nil {
+		t.Fatalf("error getting test user back out of manager: %v", err)
+	}
+	if got := convertUserToUserData(resultUser); !reflect.DeepEqual(testUser, got) {
+		t.Fatalf("bad retrieved user\nwanted: %+v\ngot: %+v", testUser, got)
+	}
+}
+
+func TestConvertUserToUserData(t *testing.T) {
+	testEmail, err := mail.ParseAddress("testuser@example.com")
+	if err != nil {
+		t.Fatalf("error parsing test email: %v", err)
+	}
+	testUser := &users.User{
+		FirstName: "Test",
+		LastName:  "User",
+		Email:     *testEmail,
+	}
+
+	got := convertUserToUserData(testUser)
+	want := &UserData{
+		FirstName: "Test",
+		LastName:  "User",
+		Email:     testEmail.Address,
+	}
+	if !reflect.DeepEqual(want, got) {
+		t.Errorf("bad conversion\nwant: %+v\ngot: %+v", want, got)
+	}
+}
+
+func TestAdduUserBadHeader(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/add-user", nil)
+
+	w := httptest.NewRecorder()
+	testManager := users.NewManager()
+	testServer := server{
+		userManager: testManager,
+	}
+	testServer.adduser(w, req)
+
+	desiredCode := http.StatusUnsupportedMediaType
+	if w.Code != desiredCode {
+		t.Errorf("bad response code , expected %v but got %v\nbody: %s\n",
+			desiredCode, w.Code, w.Body.String())
+	}
+	expectedBody := []byte("unsupported Content-type header: \"\"\n")
+	if !bytes.Equal(expectedBody, w.Body.Bytes()) {
+		t.Errorf("bad response body, should be %q, but got %q", expectedBody, w.Body.String())
 	}
 }

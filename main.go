@@ -2,24 +2,37 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
 	"net/http"
+	"webserver/users"
 )
 
 type UserData struct {
-	Name string `json:"name"`
+	FirstName string
+	LastName  string
+	Email     string
+}
+
+type server struct {
+	userManager *users.Manager
 }
 
 func main() {
+	manager := users.NewManager()
+	s := server{
+		userManager: manager,
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/{$}", handleRoot)
 	mux.HandleFunc("/goodbye", handleGoodbye)
 	mux.HandleFunc("/hello", handleHelloParametrized)
 	mux.HandleFunc("/responses/{user}/hello/", handleUserResponsesHello)
 	mux.HandleFunc("/user/hello/", handleHelloHeader)
-	mux.HandleFunc("/json", handleJSON)
+	mux.HandleFunc("POST /json", handleJSON)
+	mux.HandleFunc("POST /add-user", s.adduser)
 	log.Fatal(http.ListenAndServe(":8080", mux))
 }
 
@@ -84,11 +97,11 @@ func handleJSON(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "error parsing request JSON", http.StatusBadRequest)
 		return
 	}
-	if reqData.Name == "" {
+	if reqData.FirstName == "" {
 		http.Error(w, "invalid username provided", http.StatusBadRequest)
 		return
 	}
-	handleHello(w, reqData.Name)
+	handleHello(w, reqData.FirstName)
 }
 
 func handleHello(w http.ResponseWriter, username string) {
@@ -96,4 +109,41 @@ func handleHello(w http.ResponseWriter, username string) {
 	if err != nil {
 		slog.Error("error writing response body", "err", err)
 	}
+}
+
+func (s *server) adduser(w http.ResponseWriter, r *http.Request) {
+
+	contentType := r.Header.Get("Content-type")
+	if contentType != "application/json" {
+		http.Error(w, fmt.Sprintf("unsupported Content-type header: %q", contentType), http.StatusUnsupportedMediaType)
+		return
+	}
+	requestBody := http.MaxBytesReader(w, r.Body, 1048576)
+	decoder := json.NewDecoder(requestBody)
+	decoder.DisallowUnknownFields()
+
+	var u UserData
+
+	err := decoder.Decode(&u)
+	if err != nil {
+		slog.Error("error decoding addusers request body", "err", err)
+		http.Error(w, "bad request body", http.StatusAccepted)
+		return
+	}
+	err = s.userManager.AddUser(u.FirstName, u.LastName, u.Email)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("error adding user: %v\n", err), http.StatusBadRequest)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func convertUserToUserData(u *users.User) *UserData {
+	converted := &UserData{
+		FirstName: u.FirstName,
+		LastName:  u.LastName,
+		Email:     u.Email.Address,
+	}
+
+	return converted
 }
